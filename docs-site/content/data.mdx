@@ -1,0 +1,97 @@
+---
+title: Data and external requests
+description: Where prices come from, the two fixed HTTPS feeds, cache behavior, and what never leaves the process.
+---
+
+# Data and external requests
+
+The plugin combines three data sources: mesh offers from the host itself, and
+two optional external reference feeds fetched by the plugin process. It is
+read-only throughout — no model ID, prompt, wallet data, credential, or
+caller-selected URL is ever transmitted anywhere.
+
+## The shortest useful example
+
+The browser talks to the host only; the host talks to the plugin process.
+The plugin process talks to exactly two fixed URLs:
+
+```text
+Coinbase:   https://api.coinbase.com/v2/prices/BTC-USD/spot
+OpenRouter: https://openrouter.ai/api/v1/models
+```
+
+Both are fixed, unauthenticated HTTPS GETs. No proxy, redirects, cookies, or
+authorization headers are used.
+
+## Mesh offers
+
+Mesh rows come from a same-origin `GET /v1/models` on the host's management
+origin. No separate inference port is guessed. Each provider offer preserves
+its native msat-per-million input/output tokens; the plugin never rewrites
+provider economics. The virtual `mesh` router is filtered out, while real
+model names containing "mesh" are retained.
+
+## Reference feeds
+
+The two plugin HTTP routes, `GET /fx` and `GET /openrouter`, are exposed by
+the host (observed as `/api/plugins/model-prices/http/fx` and
+`.../http/openrouter` during the 0.78.1 console validation) and consumed by
+the browser through `host.network.json`. Both load automatically on page
+mount and on **Refresh prices**.
+
+Normalization is strict. The FX feed must report BTC/USD with a finite,
+positive rate. OpenRouter prices must parse to finite, non-negative numbers —
+negative, NaN, and infinite values are rejected so bad data can never masquerade
+as free. OpenRouter USD-per-token values are multiplied by 1,000,000; input
+and output remain separate. Duplicate catalog IDs are marked ambiguous rather
+than selected by iteration order, catalogs are capped at 10,000 models, and
+IDs longer than 512 characters are skipped.
+
+## Cache behavior and bounds
+
+Each feed has its own single-flight memory cache: parallel callers reuse one
+in-progress refresh, and the cache resets on process restart.
+
+| Constant | Value |
+| --- | --- |
+| Fresh TTL | 5 minutes (300 s) |
+| Failure backoff | 60 seconds before the next attempt |
+| Stale retention | last-success data kept up to 1 hour |
+| Response size limit | 8 MiB |
+| Total request timeout | 8 seconds |
+| Connect timeout | 3 seconds |
+
+Feed responses carry a state of `fresh`, `stale` (past TTL but within the
+1-hour window), or `unavailable` (no usable data), plus `refresh_failed` and
+`retrieved_at`. `retrieved_at` is the local retrieval time — not an assertion
+about when upstream published the price. The HTTP client is HTTPS-only with
+redirects disabled.
+
+There is **no background polling**. Feeds load on page mount and on **Refresh
+prices** — and refresh checks the cache, so it revalidates rather than
+guaranteeing an external fetch. Display freshness ages locally every second
+without network traffic, and feed failures never block Mesh rendering.
+
+## What never happens
+
+- No caller-selected or arbitrary URL proxying.
+- No model IDs, prompts, wallet data, or credentials leave the process.
+- No proxy, redirects, cookies, or authorization headers on external calls.
+- Providers see only ordinary connection metadata, including your IP.
+- No universal "cheaper than OpenRouter" claim is made anywhere.
+
+## What commonly goes wrong
+
+- **FX outage**: USD cells read "Unavailable" and show `(stale)` while old
+  data ages out; native msat prices are unaffected.
+- **External outage**: after the 1-hour retention window, reference data is
+  dropped and mesh rows keep rendering.
+- **Ambiguous OpenRouter catalogs**: duplicate IDs or ties produce explicit
+  ambiguity errors instead of a chosen reference.
+
+## Exact constants
+
+The authoritative values are defined in
+[src/reference.rs](https://github.com/Mesh-LLM/model-price-plugin/blob/main/src/reference.rs)
+(`TTL`, `MAX_AGE`, `BACKOFF`, `LIMIT`, timeouts) and the feed URLs live there
+too; the repository README remains the source of record for behavior.

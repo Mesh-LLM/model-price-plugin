@@ -1,0 +1,83 @@
+---
+title: Build and try it locally
+description: Compile the plugin, run its test suites, package an installable archive, and try it on a disposable Mesh profile.
+---
+
+# Build and try it locally
+
+The plugin is an ordinary Rust 2024 crate pinned to the Mesh plugin SDK
+(`mesh-llm-plugin` from the `mesh-llm` repository at a recorded revision),
+with a small JavaScript UI in `bundle/` and Python packaging scripts. Local
+development needs `just` plus a Rust toolchain; the test and packaging recipes
+also use Node.js (fixture tests) and Python 3 (packaging and release
+verification).
+
+## The shortest useful example
+
+```sh
+just check    # fmt + check + clippy (-D warnings)
+just test     # Rust suite + JS fixture tests
+just package  # release build + dist archive, checksum, manifest
+```
+
+The archive lands at `dist/model-prices-v0.1.1-<target>.tar.gz` (zip on
+Windows). See [Install from a release](/getting-started/install/) for how to
+install it.
+
+## The `just` recipes
+
+| Recipe | What it does |
+| --- | --- |
+| `just build` | `cargo build --release --locked` → `target/release/model-prices`. |
+| `just fmt` | `cargo fmt --all`. |
+| `just check` | Format check, `cargo check --locked --all-targets`, `clippy --locked --all-targets -- -D warnings`. |
+| `just test` | `cargo test --locked` plus `node --test tests/*.test.mjs` fixture tests. |
+| `just package` | `just build`, then `python3 scripts/package.py`. |
+| `just verify-package <target>` | `python3 scripts/release.py --verify <target>` — checksum and archive-entry validation. |
+| `just ui-browser` | `node tests/browser.mjs` — Playwright Chromium against a mocked host. |
+| `just clean` | `cargo clean`; removes disposable compiler output. |
+
+## What the tests actually cover
+
+- **JS fixture tests** (`tests/offers.test.mjs`, `tests/references.test.mjs`,
+  `tests/matching.test.mjs`): unknown/malformed economics, free and paid
+  offers with units, USD conversion and staleness, catalog matching and
+  ambiguity — all against fixtures, never live external services.
+- **Rust unit tests** (`src/reference.rs`): price parsing rejects bad values
+  (negative, NaN, inf), FX normalization requires BTC/USD with a positive
+  rate, duplicate catalog IDs become ambiguous, and the cache's TTL, failure
+  backoff, staleness, and expiry transitions.
+- **Installed-process lifecycle test** (`tests/installed_process.rs`, Unix
+  only): builds a real archive, runs the actual plugin installer and child
+  process, performs the IPC handshake, then exercises kill/restart and clean
+  shutdown. CI additionally re-runs `just test` with
+  `MODEL_PRICES_TEST_ARCHIVE` pointed at the freshly packaged archive to
+  exercise the exact packaged artifact.
+- **`just ui-browser`**: Playwright Chromium with a mocked Mesh host and
+  mocked HTTP fixtures — set `PLAYWRIGHT_MODULE` to its installed ESM path.
+  This is **not** a real Mesh-console mount; see
+  [VERIFICATION.md](https://github.com/Mesh-LLM/model-price-plugin/blob/main/VERIFICATION.md)
+  for the isolated 0.78.1 console proof and its remaining limits.
+
+Tests never contact live external services or OS credentials.
+
+## What commonly goes wrong
+
+- `just check` fails on any Clippy warning — the build denies warnings.
+- `just package` fails if the release binary is missing; it builds first, so
+  this usually means a compile error upstream.
+- `just ui-browser` fails without `PLAYWRIGHT_MODULE` set to a Playwright
+  installation's ESM entry point.
+- Installing onto an active profile to "just look" — don't. Use a disposable,
+  non-credential-bearing profile on a pre-authorized host test setup; changing
+  `HOME` alone does not isolate the macOS Keychain.
+
+## Authoritative commands and defaults
+
+Everything above is defined in the
+[justfile](https://github.com/Mesh-LLM/model-price-plugin/blob/main/justfile)
+and [scripts/package.py](https://github.com/Mesh-LLM/model-price-plugin/blob/main/scripts/package.py).
+The archive contains the release binary, `plugin.toml`, `README.md`,
+`LICENSE`, `NOTICE`, the four `bundle/*.js` files, and a generated
+`plugin-manifest.json`; the version in the archive name comes from
+`Cargo.toml`, which must match `plugin.toml`.

@@ -122,3 +122,8 @@ Mesh GitHub installer derives the plugin name from the repository name, which
 would incorrectly request `model-price-plugin` instead of `model-prices`.
 A catalog mapping or host enhancement is separate work. Archive installs do not
 record a GitHub update source; repeat download/checksum/install to update.
+
+The same guidance is published as a browsable site in
+[docs-site](docs-site/). Run `npm run dev` from that directory to edit it
+locally and `npm run build` to produce the static output; deployment details
+are in [docs-site/README.md](docs-site/README.md).
