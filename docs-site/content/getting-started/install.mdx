@@ -1,0 +1,70 @@
+---
+title: Install from a release
+description: Download a published archive, verify its checksum, and install it with an explicit plugin name and version.
+---
+
+# Install from a release
+
+Published releases carry native archives for six targets, built by the
+[release workflow](/releasing/): `tar.gz` for
+`aarch64-apple-darwin`, `x86_64-apple-darwin`,
+`x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, and `zip` for
+`x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc`. Each archive ships with a
+SHA-256 checksum file.
+
+## The shortest useful example
+
+After a release is published (this example uses `v0.1.1` on Apple Silicon):
+
+```sh
+gh release download v0.1.1 --repo Mesh-LLM/model-price-plugin \
+  --pattern 'model-prices-v0.1.1-aarch64-apple-darwin.tar.gz*'
+shasum -a 256 -c model-prices-v0.1.1-aarch64-apple-darwin.tar.gz.sha256
+mesh-llm plugins install \
+  --archive "$PWD/model-prices-v0.1.1-aarch64-apple-darwin.tar.gz" \
+  --name model-prices --version 0.1.1
+```
+
+Expected URL shape:
+`https://github.com/Mesh-LLM/model-price-plugin/releases/download/v0.1.1/model-prices-v0.1.1-aarch64-apple-darwin.tar.gz`
+
+Install on a disposable, non-credential-bearing Mesh profile and enable
+`model-prices` in the plugin config; see
+[Build and try it locally](/getting-started/) for the preview recipe.
+
+## Always pass an explicit name and version
+
+Do **not** use `mesh-llm plugins install Mesh-LLM/model-price-plugin`. The
+current Mesh GitHub installer derives the plugin name from the repository
+name, which would incorrectly request `model-price-plugin` instead of the
+real plugin name `model-prices`. A catalog mapping or host enhancement is
+separate work, so archive installs with explicit `--name model-prices` and
+`--version` are the supported path.
+
+## Updating
+
+Archive installs do not record a GitHub update source. To update, repeat the
+download, checksum verification, and install with the new archive. The
+version in `Cargo.toml` and `plugin.toml` must be bumped together for each
+release; the current version is `0.1.1`.
+
+## What commonly goes wrong
+
+- **Name mismatch**: letting the GitHub installer guess the name from the
+  repository (see above).
+- **Checksum failure**: a mismatched or truncated download; the `.sha256`
+  file must match the archive exactly.
+- **Wrong profile**: installing on your active profile to preview. Use a
+  disposable profile instead — changing `HOME` alone does not isolate the
+  macOS Keychain.
+- **Older hosts** may ignore the additive web UI manifest, leaving no
+  **Model Prices** navigation entry; the host must support v1 web UI
+  projection and `/v1/models` on its management origin.
+
+## Exact artifacts per release
+
+Every release contains, per target, `model-prices-v<version>-<target>.tar.gz`
+(`.zip` on Windows) plus a `.sha256` checksum file. Contents and validation
+rules are defined in
+[scripts/package.py](https://github.com/Mesh-LLM/model-price-plugin/blob/main/scripts/package.py)
+and [scripts/release.py](https://github.com/Mesh-LLM/model-price-plugin/blob/main/scripts/release.py).

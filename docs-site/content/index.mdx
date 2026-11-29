@@ -1,0 +1,99 @@
+---
+title: Model Prices
+description: A read-only Mesh console plugin that shows advertised model prices, with optional USD estimates and OpenRouter references.
+---
+
+# Introducing the Model Prices plugin
+
+**Model Prices** (`model-prices` v0.1.1) is a standalone, read-only utility
+plugin for [Mesh](https://github.com/Mesh-LLM/mesh-llm). Installed into a Mesh
+host, it adds a **Model Prices** page (`/plugins/model-prices/prices`) to the
+console that lists every offer your mesh advertises: native msat-per-million
+input/output rates per provider, plus optional USD estimates and OpenRouter
+catalog references.
+
+It is deliberately narrow. There is no wallet, no payment capability, no MCP
+tools, no credentials, and no model-card modifications. Absent economics is
+displayed as **Unknown**, never as free, and advertised prices are not
+settlement quotes. The plugin is derived from the Lexe preview at commit
+`8d0ad07bbb226ee7914c9ced19c6617614ff169a`; see
+[NOTICE](https://github.com/Mesh-LLM/model-price-plugin/blob/main/NOTICE) for
+the preserved attribution.
+
+> **Status: preview.** The plugin passed an isolated Mesh 0.78.1 console
+> validation recorded in
+> [VERIFICATION.md](https://github.com/Mesh-LLM/model-price-plugin/blob/main/VERIFICATION.md).
+> The v0.1.1 patch (removal of the obsolete minimum-invoice column) carries
+> local package and browser test evidence only; no claim of live catalog or
+> wallet testing is made for it.
+
+## Why use it
+
+- **See what a mesh actually charges** before you route work to it: per-provider
+  Paid / Free / Unknown status with native msat rates, straight from the host's
+  own `/v1/models`.
+- **Get a rough USD feel** from a Coinbase BTC/USD spot estimate, and compare
+  against public OpenRouter catalog prices — clearly labelled as references,
+  not equivalents.
+- **Stay safe**: the plugin cannot touch wallets, payments, prompts, or
+  credentials, and its only external contacts are two fixed, unauthenticated
+  HTTPS URLs.
+
+## The shortest useful example
+
+Build and package locally, then install the archive on a disposable,
+non-credential-bearing Mesh profile:
+
+```sh
+just package
+mesh-llm plugins install \
+  --archive /absolute/path/to/dist/model-prices-v0.1.1-<target>.tar.gz \
+  --name model-prices --version 0.1.1
+```
+
+Enable `model-prices` in the plugin config, start a private client without
+auto/join, and navigate to **Model Prices**
+(`/plugins/model-prices/prices`). The host must support v1 web UI projection
+and `/v1/models` on its management origin; no separate inference port is
+guessed. Older hosts may ignore the additive web UI manifest.
+
+Do not run the install against your active profile merely to preview. Changing
+`HOME` alone does not isolate the macOS Keychain — use a pre-authorized host
+test setup.
+
+## What the plugin does internally
+
+`src/lib.rs` declares the plugin with the `plugin!` macro from the Mesh plugin
+SDK (pinned to `mesh-llm` revision `51fd00a99806afa1bc1db0abbedc5d0702c9900b`):
+
+1. A **web UI** bundle named `prices` (four JavaScript files in `bundle/`) and
+   one page titled "Model Prices", mounted by the host console.
+2. Two plugin **HTTP routes**, `GET /fx` and `GET /openrouter`, each backed by
+   a cached feed in `src/reference.rs`: Coinbase BTC/USD spot and the
+   OpenRouter model catalog.
+
+The browser renders mesh offers from the host's same-origin `/v1/models` and
+fetches the two reference feeds through the host's plugin HTTP projection.
+Details: [the prices page](/prices/) and [data and external requests](/data/).
+
+## Repository layout
+
+| Path | Purpose |
+| --- | --- |
+| `plugin.toml` | Installer metadata: plugin name and version (kept in lockstep with `Cargo.toml`). |
+| `src/lib.rs` | Plugin declaration: metadata, web UI bundle/page, and the two HTTP routes. |
+| `src/reference.rs` | Cached external feeds, normalization, and cache behavior tests. |
+| `src/main.rs` | Entrypoint: run the plugin, or `--print-package-manifest` for packaging. |
+| `bundle/*.js` | Console UI: offer rows, reference matching, freshness, and mounting. |
+| `scripts/package.py` | Builds the platform archive, checksum, and plugin manifest. |
+| `scripts/release.py` | Validates the complete release asset set, then publishes. |
+| `.github/workflows/release.yml` | Six-platform build/test matrix and gated publishing. |
+| `VERIFICATION.md` | Recorded local, browser, and isolated-console verification evidence. |
+
+## Learn
+
+- [Build, test, and try it locally](/getting-started/)
+- [Install from a release](/getting-started/install/)
+- [The prices page](/prices/)
+- [Data and external requests](/data/)
+- [Releasing](/releasing/)

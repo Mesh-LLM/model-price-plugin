@@ -1,0 +1,107 @@
+---
+title: The prices page
+description: What the Model Prices page shows, how USD estimates and OpenRouter references are computed, and how to enable or disable the UI.
+---
+
+# The prices page
+
+The plugin projects one console page, **Model Prices**, at
+`/plugins/model-prices/prices`. It reads mesh offers from the host's
+same-origin `GET /v1/models` and decorates them with optional USD estimates
+(Coinbase BTC/USD) and OpenRouter catalog references. It shows advertised
+offers only: every cell is descriptive, and nothing on the page is a quote or
+payment authorization.
+
+## The shortest useful example
+
+Install the plugin, enable `model-prices` in the plugin config, start a
+private client without auto/join, and open **Model Prices**. Click **Refresh
+prices** to re-check all three sources. Use the currency selector to switch
+the price column between USD and native msat.
+
+## What the table shows
+
+- One row per provider offer from `/v1/models`, with model ID, provider ID,
+  and a **Paid** / **Free** / **Unknown** status. Missing, malformed, or
+  unit-less economics is **Unknown** — never silently free.
+- A single **Input / output** column, defaulting to USD estimates and
+  switchable to native msat per million tokens. Known-zero price sides are
+  blank while a **Free** status stays visible.
+- An age/last-seen cell per offer, marking local offers.
+- OpenRouter reference prices in a separate column, which remain explicitly
+  USD per million regardless of the currency selector, and link to the
+  OpenRouter catalog page. These are references, **not equivalent quotes**.
+- The virtual `mesh` router is excluded; real model names that happen to
+  contain "mesh" are retained.
+- Request, cache, image/audio, and tool charges are excluded — the plugin
+  shows only per-million input/output token rates.
+
+## USD estimates and reference matching
+
+USD per million = native msat per million × BTC/USD ÷ 100,000,000,000, with
+no fallback FX rate — if the Coinbase feed is unusable, USD cells read
+"Unavailable" and native prices are untouched. Both reference feeds load
+automatically on page mount and on **Refresh prices**; stale data is
+labelled `(stale)`, and display freshness ages locally every second without
+network polling.
+
+For each mesh model, the plugin picks an OpenRouter reference in precedence
+order:
+
+1. **Exact OpenRouter ID** match.
+2. **Packaging-only normalization**: strip repository owner, revision, GGUF
+   and recognized quantization suffixes, requiring a unique base-model ID.
+   Generation, size, and semantic variants are preserved.
+3. **Ranked name tokens**: shared/union token score of at least 0.5, requiring
+   identical family, generation, and explicit size tokens; tied best
+   candidates are rejected.
+
+There are no hardcoded aliases — Gemma E2B, for example, is not mapped to
+larger Gemma models. Ambiguous candidates produce an explicit error message
+rather than a guess, and matched IDs link to
+`https://openrouter.ai/<catalog-id>` as fixed-origin links.
+
+## Lifecycle and rollback
+
+UI projection and process enablement are independent. The host state is
+`ready`, `disabled`, `invalid`, `plugin_not_running`, or `none` (no manifest
+present).
+
+- Disable only the projection with
+  `PATCH /api/plugins/model-prices/web-ui/enabled` and body
+  `{"enabled":false}`: assets and navigation disappear while the reference
+  HTTP routes remain callable. Re-enable with `true`.
+- Stopping the plugin removes navigation; a missing bundle produces `invalid`
+  rather than a fabricated UI. Reinstall an intact archive to repair it.
+- `mesh-llm plugins disable model-prices` stops loadability;
+  `mesh-llm plugins delete model-prices` removes the package. No other
+  plugin is affected.
+- Unmounting the page aborts its browser requests.
+
+## What commonly goes wrong
+
+- **"Unknown" prices** are distinct from free, including when FX is
+  unavailable — do not read a blank USD cell as $0.
+- **Ambiguous match messages** ("Ambiguous base-model references", "No
+  comparable listing") mean the plugin refused to guess; that is intended.
+- **No navigation entry** on older hosts without v1 web UI projection.
+- **Empty page** when `/v1/models` returns no models — this is the empty
+  state, not a failure.
+- **Refresh prices** checks the caches; it does not guarantee a fresh
+  external fetch (see [Data and external requests](/data/)).
+
+## Exact routes and states
+
+| Item | Value |
+| --- | --- |
+| Page route | `/plugins/model-prices/prices` (nav entry "Model Prices") |
+| Plugin HTTP routes | `GET /fx`, `GET /openrouter` |
+| Projection toggle | `PATCH /api/plugins/model-prices/web-ui/enabled` with `{"enabled":false}` or `{"enabled":true}` |
+| Host states | `ready`, `disabled`, `invalid`, `plugin_not_running`, `none` |
+| Currency selector values | `USD`, `msat` |
+
+Behavior is implemented in
+[bundle/](https://github.com/Mesh-LLM/model-price-plugin/blob/main/bundle/register-mesh-plugin-ui.js)
+and declared in
+[src/lib.rs](https://github.com/Mesh-LLM/model-price-plugin/blob/main/src/lib.rs);
+the repository README and `VERIFICATION.md` remain the source of record.

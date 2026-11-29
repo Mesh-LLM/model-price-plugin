@@ -1,0 +1,76 @@
+---
+title: Releasing
+description: How the six-platform release workflow builds, verifies, and publishes versioned model-prices archives.
+---
+
+# Releasing
+
+Releases are produced by the **Release model-prices** GitHub workflow
+([.github/workflows/release.yml](https://github.com/Mesh-LLM/model-price-plugin/blob/main/.github/workflows/release.yml)).
+It builds and tests six native targets on GitHub-hosted runners for pull
+requests and manual dispatch. Publication is only through the approved
+main-branch release workflow — never from a local machine.
+
+## The shortest useful example
+
+After a change is merged to `main` with `Cargo.toml` and `plugin.toml`
+bumped together, trigger **Release model-prices** via manual dispatch with
+`publish=true`. All six builds must pass; the publisher validates the
+complete archive/checksum set, creates a draft release, and publishes it
+after upload. Merge approval is required before the initial `v0.1.0` dispatch
+and, per the repository's own rules, no releases happen without human
+approval.
+
+## Targets and toolchain
+
+| Target | Runner | Archive |
+| --- | --- | --- |
+| `aarch64-apple-darwin` | `macos-15` | tar.gz |
+| `x86_64-apple-darwin` | `macos-15-intel` | tar.gz |
+| `x86_64-unknown-linux-gnu` | `ubuntu-22.04` | tar.gz |
+| `aarch64-unknown-linux-gnu` | `ubuntu-24.04-arm` | tar.gz |
+| `x86_64-pc-windows-msvc` | `windows-2022` | zip |
+| `aarch64-pc-windows-msvc` | `windows-11-arm` | zip |
+
+Linux builds use Ubuntu 22.04 x86_64 and 24.04 ARM64 (not musl). The macOS
+deployment target is 13.3. The workflow pins Rust 1.97.0 (rustfmt + clippy),
+Node 22, and Python 3.12.
+
+## What each build job does
+
+Per target, the job runs `python3 -m unittest discover -s scripts` for the
+packaging scripts' own tests, then `just check`, `just test`, `just package`,
+and `just verify-package <target>`. On non-Windows targets it re-runs
+`just test` with `MODEL_PRICES_TEST_ARCHIVE` pointed at the freshly packaged
+archive, so the exact released artifact is exercised. Artifacts are uploaded
+for the publisher, and compiler output is cleaned afterwards. There is no
+shared build cache and no wallet credentials anywhere in CI; build jobs hold
+only `contents: read`.
+
+## Publishing rules
+
+- Only manual **workflow_dispatch** on `refs/heads/main` with `publish=true`
+  can publish; the publish job runs only then, requires all six builds, and
+  holds `contents: write`.
+- [scripts/release.py](https://github.com/Mesh-LLM/model-price-plugin/blob/main/scripts/release.py)
+  requires `Cargo.toml` and `plugin.toml` versions to match, verifies every
+  checksum and required archive entry for all six targets, creates a **draft**,
+  and publishes only after upload.
+- The workflow does **not** replace existing releases.
+- A failed draft publication needs human inspection before any retry.
+
+## Versioning
+
+Bump `Cargo.toml` and `plugin.toml` together for subsequent releases; the
+publisher rejects mismatched versions. The current release line is `v0.1.1`.
+Expected artifact URLs follow the pattern
+`https://github.com/Mesh-LLM/model-price-plugin/releases/download/v<version>/model-prices-v<version>-<target>.tar.gz`.
+
+## What commonly goes wrong
+
+- **Version mismatch** between `Cargo.toml` and `plugin.toml` — the
+  publisher refuses to run.
+- **One target fails**: the matrix uses `fail-fast: false`, so all targets
+  report, but the publish job still requires all six to pass.
+- **Retrying a failed publish** without human inspection — don't; inspect
+  the draft state first.
